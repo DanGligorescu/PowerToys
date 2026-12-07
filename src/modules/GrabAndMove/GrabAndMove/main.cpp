@@ -14,6 +14,7 @@
 #include <dwmapi.h>
 #include <array>
 #include <optional>
+#include <vector>
 
 TRACELOGGING_DEFINE_PROVIDER(
     g_hProvider,
@@ -274,6 +275,7 @@ static std::optional<SettingsSnapshot> g_pendingSettings;
 
 // Custom messages are handled only by the main message window.
 static constexpr UINT WM_APPLY_SETTINGS = WM_APP + 1;
+static constexpr UINT WM_SEND_DEFERRED_INPUT = WM_APP + 2;
 
 static constexpr unsigned int ButtonBit(MouseButton button)
 {
@@ -1954,6 +1956,92 @@ static void FinalizeTargetUpdate()
     g_targetUpdate = {};
 }
 
+// Input replayed from inside a hook is sent once the hook has returned.
+// SendInput called from a low-level hook waits for the injected input to pass
+// the hook chain, which includes this hook, still busy: each replayed click
+// held the mouse for the system's hook timeout (about 300 ms), and a hook that
+// keeps timing out may be removed by Windows.
+static std::vector<INPUT> g_deferredInput;
+
+static void SendDeferredInput()
+{
+    if (g_deferredInput.empty())
+    {
+        return;
+    }
+    std::vector<INPUT> batch;
+    batch.swap(g_deferredInput);
+    SendInput(static_cast<UINT>(batch.size()), batch.data(), sizeof(INPUT));
+}
+
+static void QueueInput(const INPUT* inputs, size_t count)
+{
+    const bool first = g_deferredInput.empty();
+    g_deferredInput.insert(g_deferredInput.end(), inputs, inputs + count);
+    if (first && !(g_hMsgWnd && PostMessageW(g_hMsgWnd, WM_SEND_DEFERRED_INPUT, 0, 0)))
+    {
+        SendDeferredInput(); // no message window: send it now, late rather than lost
+    }
+}
+
+// A key, button or wheel that the apps would get while a replay still waits to
+// be sent would reach them before it: it is sent after the replay instead (rare:
+// within the moment before the message window runs). The hook has already
+// handled it; only its delivery moves behind the replay.
+static HookDisposition KeepBehindDeferredInput(HookDisposition disposition, WPARAM message, const KBDLLHOOKSTRUCT& key)
+{
+    if (g_deferredInput.empty() || disposition == HookDisposition::Swallow)
+    {
+        return disposition;
+    }
+    INPUT input{};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wVk = static_cast<WORD>(key.vkCode);
+    input.ki.wScan = static_cast<WORD>(key.scanCode);
+    input.ki.dwFlags = ((key.flags & LLKHF_EXTENDED) ? KEYEVENTF_EXTENDEDKEY : 0) |
+                       ((message == WM_KEYUP || message == WM_SYSKEYUP) ? KEYEVENTF_KEYUP : 0);
+    QueueInput(&input, 1);
+    return HookDisposition::Swallow;
+}
+
+static HookDisposition KeepBehindDeferredInput(HookDisposition disposition, WPARAM message, const MSLLHOOKSTRUCT& mouse)
+{
+    if (g_deferredInput.empty() || disposition == HookDisposition::Swallow)
+    {
+        return disposition;
+    }
+    INPUT input{};
+    input.type = INPUT_MOUSE;
+    const WORD high = HIWORD(mouse.mouseData);
+    switch (message)
+    {
+    case WM_LBUTTONDOWN: input.mi.dwFlags = MOUSEEVENTF_LEFTDOWN; break;
+    case WM_LBUTTONUP: input.mi.dwFlags = MOUSEEVENTF_LEFTUP; break;
+    case WM_RBUTTONDOWN: input.mi.dwFlags = MOUSEEVENTF_RIGHTDOWN; break;
+    case WM_RBUTTONUP: input.mi.dwFlags = MOUSEEVENTF_RIGHTUP; break;
+    case WM_MBUTTONDOWN: input.mi.dwFlags = MOUSEEVENTF_MIDDLEDOWN; break;
+    case WM_MBUTTONUP: input.mi.dwFlags = MOUSEEVENTF_MIDDLEUP; break;
+    case WM_XBUTTONDOWN: input.mi.dwFlags = MOUSEEVENTF_XDOWN; input.mi.mouseData = high; break;
+    case WM_XBUTTONUP: input.mi.dwFlags = MOUSEEVENTF_XUP; input.mi.mouseData = high; break;
+    case WM_MOUSEWHEEL: input.mi.dwFlags = MOUSEEVENTF_WHEEL; input.mi.mouseData = static_cast<DWORD>(static_cast<short>(high)); break;
+    case WM_MOUSEHWHEEL: input.mi.dwFlags = MOUSEEVENTF_HWHEEL; input.mi.mouseData = static_cast<DWORD>(static_cast<short>(high)); break;
+    default: return disposition; // moves keep their place
+    }
+    QueueInput(&input, 1);
+    return HookDisposition::Swallow;
+}
+
+static void CapturedModifierInputs(INPUT (&inputs)[2])
+{
+    inputs[0] = {};
+    inputs[0].type = INPUT_KEYBOARD;
+    inputs[0].ki.wVk = static_cast<WORD>(g_modifierSession.key.vk);
+    inputs[0].ki.wScan = static_cast<WORD>(g_modifierSession.key.scanCode);
+    inputs[0].ki.dwFlags = (g_modifierSession.key.flags & LLKHF_EXTENDED) ? KEYEVENTF_EXTENDEDKEY : 0;
+    inputs[1] = inputs[0];
+    inputs[1].ki.dwFlags |= KEYEVENTF_KEYUP;
+}
+
 static UINT ReplayCapturedModifier(ModifierReplay replay)
 {
     INPUT inputs[2] = {};
@@ -2070,10 +2158,14 @@ static void ArmPendingInteraction(InteractionAction action, MouseButton button, 
 // against replaying the key-down more than once (e.g. across repeated clicks).
 static void ReplayPendingClick(MouseButton button, bool completeModifier = false)
 {
+    // The state changes now; the input is sent once the hook returns (see
+    // QueueInput), in this order.
+    INPUT modifier[2];
+    CapturedModifierInputs(modifier);
     if (g_modifierSession.absorbed && !g_modifierSession.replayedDown)
     {
         g_modifierSession.replayedDown = true;
-        ReplayCapturedModifier(ModifierReplay::DownOnly);
+        QueueInput(&modifier[0], 1);
     }
 
     INPUT inputs[2] = {};
@@ -2081,7 +2173,7 @@ static void ReplayPendingClick(MouseButton button, bool completeModifier = false
     inputs[0].mi.dwFlags = MouseEventFlagForButton(button, false);
     inputs[1].type = INPUT_MOUSE;
     inputs[1].mi.dwFlags = MouseEventFlagForButton(button, true);
-    SendInput(2, inputs, sizeof(INPUT));
+    QueueInput(inputs, ARRAYSIZE(inputs));
 
     if (completeModifier && g_modifierSession.replayedDown)
     {
@@ -2093,7 +2185,7 @@ static void ReplayPendingClick(MouseButton button, bool completeModifier = false
         else
         {
             const DWORD virtualKey = g_modifierSession.key.vk;
-            ReplayCapturedModifier(ModifierReplay::UpOnly);
+            QueueInput(&modifier[1], 1);
             g_modifierSession = {};
             g_swallowNextModifierUpVk = virtualKey;
         }
@@ -2543,7 +2635,7 @@ static LRESULT CALLBACK KeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
     }
 
     PERF_SCOPE(KeyboardHook);
-    return CompleteHook(g_hhkKeyboard, HandleKeyboardEvent(wParam, key), nCode, wParam, lParam);
+    return CompleteHook(g_hhkKeyboard, KeepBehindDeferredInput(HandleKeyboardEvent(wParam, key), wParam, key), nCode, wParam, lParam);
 }
 
 static HWND ResolveTargetWindow(POINT pt)
@@ -2902,7 +2994,7 @@ static LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam)
         g_perfReplayClockMs = static_cast<ULONGLONG>(mouse.dwExtraInfo & PERF_REPLAY_TIME_MASK);
     }
 #endif
-    const HookDisposition disposition = HandleMouseEvent(wParam, mouse);
+    const HookDisposition disposition = KeepBehindDeferredInput(HandleMouseEvent(wParam, mouse), wParam, mouse);
 #ifdef GRABANDMOVE_PERF_DIAGNOSTICS
     g_perfReplayClockMs.reset();
 #endif
@@ -3167,6 +3259,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     {
     case WM_APPLY_SETTINGS:
         ApplyPendingSettings();
+        return 0;
+
+    case WM_SEND_DEFERRED_INPUT:
+        SendDeferredInput();
         return 0;
 
     case WM_CLOSE:

@@ -1954,6 +1954,20 @@ static void FinalizeTargetUpdate()
     g_targetUpdate = {};
 }
 
+// Windows marks mouse input it promotes from a pen with MI_WP_SIGNATURE in
+// dwExtraInfo (also while hovering). Such input is flagged LLMHF_INJECTED, but
+// it comes from the user, so the mouse hook must not skip it. The 0x80 bit marks
+// input promoted from touch, which stays skipped.
+static constexpr ULONG_PTR PEN_PROMOTION_SIGNATURE = static_cast<ULONG_PTR>(0xFF515700); // MI_WP_SIGNATURE
+static constexpr ULONG_PTR PEN_PROMOTION_SIGNATURE_MASK = static_cast<ULONG_PTR>(0xFFFFFF00);
+static constexpr ULONG_PTR PEN_PROMOTION_TOUCH_FLAG = static_cast<ULONG_PTR>(0x80);
+
+static constexpr bool IsPenPromotedInput(ULONG_PTR extraInfo)
+{
+    return (extraInfo & PEN_PROMOTION_SIGNATURE_MASK) == PEN_PROMOTION_SIGNATURE &&
+           (extraInfo & PEN_PROMOTION_TOUCH_FLAG) == 0;
+}
+
 static UINT ReplayCapturedModifier(ModifierReplay replay)
 {
     INPUT inputs[2] = {};
@@ -2890,7 +2904,9 @@ static LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 #else
     constexpr bool perfReplay = false;
 #endif
-    if (injected && !perfReplay)
+    // Injected input is skipped (Grab And Move's own replays, other tools that
+    // simulate the mouse), except mouse input Windows promoted from a pen.
+    if (injected && !perfReplay && !IsPenPromotedInput(mouse.dwExtraInfo))
     {
         return CallNextHookEx(g_hhkMouse, nCode, wParam, lParam);
     }

@@ -2420,7 +2420,25 @@ static HookDisposition ReleaseModifierSession()
 
     if (g_modifierSession.absorbed)
     {
-        if (interactionConsumedModifier)
+        // Windows skips a low-level hook that does not answer in time, so while
+        // this thread is held up a repeat of the modifier's key-down can reach the
+        // system. Swallowing the key-up then leaves the key down for Windows, and
+        // every key typed afterwards becomes a shortcut: let the key-up through.
+        const bool systemSawKeyDown =
+            g_modifierSession.key.vk != 0 && (GetAsyncKeyState(static_cast<int>(g_modifierSession.key.vk)) & 0x8000) != 0;
+        if (interactionConsumedModifier && systemSawKeyDown)
+        {
+            if (g_modifierSession.modifier == GrabAndMoveModifier::Win)
+            {
+                // A key event in between, so the release does not open Start.
+                INPUT dummy{};
+                dummy.type = INPUT_KEYBOARD;
+                dummy.ki.wVk = 0xFF;
+                dummy.ki.dwFlags = KEYEVENTF_KEYUP;
+                SendInput(1, &dummy, sizeof(INPUT));
+            }
+        }
+        else if (interactionConsumedModifier)
         {
             disposition = HookDisposition::Swallow;
         }

@@ -87,7 +87,7 @@ namespace GrabAndMoveInput
             return;
         }
 
-        const bool singleFingerMotion = touch.count == 1 && touch.movedInLastReport;
+        const bool singleFingerMotion = touch.count == 1 && touch.movedInLastReport && host.MoveEnabled();
 
         switch (m_phase)
         {
@@ -185,6 +185,10 @@ namespace GrabAndMoveInput
             screenWidth = monitor.rcMonitor.right - monitor.rcMonitor.left;
         }
 
+        const auto mode = host.ChooseResize(m_start);
+        m_pinch = mode == TouchResizeMode::Pinch;
+        m_startSpanX = std::abs(static_cast<double>(touch.first.x) - touch.second.x);
+        m_startSpanY = std::abs(static_cast<double>(touch.first.y) - touch.second.y);
         m_resizeScale = static_cast<double>(screenWidth) / touch.twoFingerWidth;
         m_midpointX = Midpoint(touch.first.x, touch.second.x);
         m_midpointY = Midpoint(touch.first.y, touch.second.y);
@@ -193,7 +197,7 @@ namespace GrabAndMoveInput
         m_resizePoint = m_last = m_start;
         m_touchStartTick = touch.startTick;
         m_movePending = false;
-        m_phase = Phase::ResizeArmed;
+        m_phase = mode == TouchResizeMode::Disabled ? Phase::ResizeRejected : Phase::ResizeArmed;
     }
 
     bool TouchpadMove::IsSameResizeContacts(const TouchpadContactState& touch) const
@@ -205,6 +209,14 @@ namespace GrabAndMoveInput
 
     POINT TouchpadMove::ResizePoint(const TouchpadContactState& touch) const
     {
+        if (m_pinch)
+        {
+            // Encode the span change relative to the cursor for threshold and last-frame handling.
+            return POINT{
+                m_start.x + std::lround((std::abs(static_cast<double>(touch.first.x) - touch.second.x) - m_startSpanX) * m_resizeScale),
+                m_start.y + std::lround((std::abs(static_cast<double>(touch.first.y) - touch.second.y) - m_startSpanY) * m_resizeScale)
+            };
+        }
         return POINT{
             m_start.x + std::lround((Midpoint(touch.first.x, touch.second.x) - m_midpointX) * m_resizeScale),
             m_start.y + std::lround((Midpoint(touch.first.y, touch.second.y) - m_midpointY) * m_resizeScale)
@@ -230,7 +242,19 @@ namespace GrabAndMoveInput
         if (m_last.x != m_resizePoint.x || m_last.y != m_resizePoint.y)
         {
             m_last = m_resizePoint;
-            host.UpdateResize(m_last);
+            ApplyResize(host);
+        }
+    }
+
+    void TouchpadMove::ApplyResize(TouchpadMoveHost& host)
+    {
+        if (m_pinch)
+        {
+            host.UpdatePinch({ m_resizePoint.x - m_start.x, m_resizePoint.y - m_start.y });
+        }
+        else
+        {
+            host.UpdateResize(m_resizePoint);
         }
     }
 
@@ -251,7 +275,7 @@ namespace GrabAndMoveInput
             if (m_last.x != m_resizePoint.x || m_last.y != m_resizePoint.y)
             {
                 // Apply the last report even if the lift beat the next timer tick.
-                host.UpdateResize(m_resizePoint);
+                ApplyResize(host);
             }
             host.CompleteResize();
         }

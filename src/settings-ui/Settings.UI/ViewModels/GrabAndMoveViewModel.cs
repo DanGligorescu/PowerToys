@@ -132,81 +132,62 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
-        public bool TouchpadMove
+        public bool OneFingerMove
         {
-            get => _moduleSettings.Properties.TouchpadMove.Value;
+            get => _moduleSettings.Properties.OneFingerMove.Value;
 
             set
             {
-                if (_moduleSettings.Properties.TouchpadMove.Value != value)
+                if (OneFingerMove != value)
                 {
-                    _moduleSettings.Properties.TouchpadMove.Value = value;
+                    _moduleSettings.Properties.OneFingerMove.Value = value;
                     NotifyModuleSettingsChanged();
-                    OnPropertyChanged(nameof(TouchpadMove));
+                    OnPropertyChanged(nameof(OneFingerMove));
                 }
             }
         }
 
-        public bool TouchpadPinch
+        public bool TwoFingerResize
         {
-            get => _moduleSettings.Properties.TouchpadPinch.Value;
+            get => _moduleSettings.Properties.TwoFingerResize.Value;
 
             set
             {
-                if (_moduleSettings.Properties.TouchpadPinch.Value != value)
+                if (TwoFingerResize != value)
                 {
-                    _moduleSettings.Properties.TouchpadPinch.Value = value;
+                    _moduleSettings.Properties.TwoFingerResize.Value = value;
                     NotifyModuleSettingsChanged();
-                    OnPropertyChanged(nameof(TouchpadPinch));
+                    OnPropertyChanged(nameof(TwoFingerResize));
                 }
             }
         }
 
-        public bool TouchMove
+        public bool TwoFingerDrag
         {
-            get => _moduleSettings.Properties.TouchMove.Value;
+            get => _moduleSettings.Properties.TwoFingerDrag.Value;
 
             set
             {
-                if (_moduleSettings.Properties.TouchMove.Value != value)
+                if (TwoFingerDrag != value)
                 {
-                    _moduleSettings.Properties.TouchMove.Value = value;
+                    _moduleSettings.Properties.TwoFingerDrag.Value = value;
                     NotifyModuleSettingsChanged();
-                    OnPropertyChanged(nameof(TouchMove));
-                    OnPropertyChanged(nameof(CanChooseTouchResizeMode));
+                    OnPropertyChanged(nameof(TwoFingerDrag));
                 }
             }
         }
 
-        public bool TouchPinch
+        public bool PinchResize
         {
-            get => _moduleSettings.Properties.TouchPinch.Value;
+            get => _moduleSettings.Properties.PinchResize.Value;
 
             set
             {
-                if (_moduleSettings.Properties.TouchPinch.Value != value)
+                if (PinchResize != value)
                 {
-                    _moduleSettings.Properties.TouchPinch.Value = value;
+                    _moduleSettings.Properties.PinchResize.Value = value;
                     NotifyModuleSettingsChanged();
-                    OnPropertyChanged(nameof(TouchPinch));
-                    OnPropertyChanged(nameof(CanChooseTouchResizeMode));
-                }
-            }
-        }
-
-        public bool CanChooseTouchResizeMode => TouchMove && TouchPinch;
-
-        public bool TouchResizeWithPinch
-        {
-            get => _moduleSettings.Properties.TouchResizeWithPinch.Value;
-
-            set
-            {
-                if (_moduleSettings.Properties.TouchResizeWithPinch.Value != value)
-                {
-                    _moduleSettings.Properties.TouchResizeWithPinch.Value = value;
-                    NotifyModuleSettingsChanged();
-                    OnPropertyChanged(nameof(TouchResizeWithPinch));
+                    OnPropertyChanged(nameof(PinchResize));
                 }
             }
         }

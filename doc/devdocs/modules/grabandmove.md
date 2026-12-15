@@ -28,45 +28,47 @@ injected. The mouse hook still ignores injected events.
 The HID contact count limits the slots read for each frame. Only valid slots with their tip
 switch set count as fingers; unused slots can still contain old contact data.
 
-With **Resize with two fingers** enabled, hold the modifier and slide two fingers in the same direction.
-Grab And Move maps the midpoint's movement to the existing right-drag resize path, starting
-from the cursor position at the start of the gesture. After the drag threshold, the cursor
-follows the resize and stays at the final position when either finger or the modifier is
-released. Changing only the distance between the fingers does not resize the window.
-This does not change unmodified two-finger scrolling.
+## Two-finger resizing
 
-The standalone state-machine regression test needs neither hardware input nor a driver.
-From a Visual Studio developer prompt in the repository root, run:
+Move windows controls one-finger movement on both touchpads and touchscreens.
+Resize windows with two fingers has an independent switch. Turning it off preserves
+the drag and pinch selections and leaves one-finger movement unchanged. A single
+enabled gesture uses the entire window. With both enabled, the outer 15% on each side
+selects drag and the central 70% by 70% selects pinch. The mode stays fixed for that pair.
 
-```cmd
-cl /nologo /std:c++20 /EHsc /I src\modules\GrabAndMove\GrabAndMove src\modules\GrabAndMove\Tests\TouchpadMoveTests.cpp src\modules\GrabAndMove\GrabAndMove\TouchpadMove.cpp /Fo"%TEMP%\\" /Fe"%TEMP%\TouchpadMoveTests.exe" user32.lib
-"%TEMP%\TouchpadMoveTests.exe"
-```
+- A precision touchpad uses the starting cursor position. Drag maps the midpoint displacement
+  to the starting resize handle and moves the cursor. Pinch changes width and height from
+  horizontal and vertical separation, anchored at the cursor. Lift either finger to finish.
+- A touchscreen uses the primary touch point when the second finger lands. For edge drag,
+  place the second finger before starting a one-finger move. Both contacts come from the same
+  pointer frame. Pinch uses their starting midpoint as the anchor and can resume one-finger movement.
+  This includes pen displays exposing Windows touch contacts. A driver reporting only
+  synthetic mouse or wheel events does not provide these contacts.
 
-## Touchscreen move and resize
+A two-finger gesture keeps its starting resize mode, edge and window. If the window
+under the starting point changes before resize begins, the pending gesture is rejected.
+Wheel events are passed through to Windows and the target application.
 
-With **Move windows with touch** enabled, hold the modifier and drag the window with one
-finger to move it. **Resize with two fingers** enables resizing, and **Use pinch to resize**
-switches the touchscreen gesture for the next resize without restarting the module.
+The touchpad still requires fresh single-finger HID motion before sampling the Windows
+cursor. Contact Count limits the slots considered and Tip Switch distinguishes lifted
+contacts. No input is injected by the tests.
 
-- **Off (default):** Place the first finger near the edge or corner and add a second before
-  dragging. The midpoint drives the same resize logic as right-drag. Lifting either finger
-  ends the resize.
-- **On:** Spread or pinch the fingers to resize in the direction of the gesture. Horizontal
-  separation changes width, vertical separation changes height, and the midpoint anchors
-  the resize. You can add a second finger during a one-finger move, and lift either finger
-  to continue moving with the other.
+Settings stores oneFingerMove, twoFingerResize, twoFingerDrag and pinchResize.
+When upgrading, merge the enabled gestures from both devices. Old profile values
+remain available to earlier builds.
 
-Both modes read the two contacts from the same Windows pointer frame, leave the mouse
-pointer in place, and stop resizing when the modifier is released. The touchpad settings
-and gestures are independent.
-
-To run the standalone pinch geometry regression checks from a Visual Studio developer prompt:
+Run the standalone checks from a Visual Studio developer prompt in the module directory
+(src\modules\GrabAndMove\GrabAndMove).
 
 ```cmd
-cl /nologo /std:c++20 /EHsc /I src\modules\GrabAndMove\GrabAndMove src\modules\GrabAndMove\Tests\PinchMathTests.cpp /Fo"%TEMP%\PinchMathTests.obj" /Fe"%TEMP%\PinchMathTests.exe"
-"%TEMP%\PinchMathTests.exe"
+cl /nologo /std:c++20 /EHsc /I. ..\Tests\GestureTests.cpp TouchpadMove.cpp /Fo"%TEMP%\\" /Fe"%TEMP%\GestureTests.exe" user32.lib
+"%TEMP%\GestureTests.exe"
 ```
+
+GestureSettingsTests.cs is a standalone .NET test that references PowerToys.Settings.UI.Lib
+from the Release build. It checks legacy settings and all combinations of the four switches.
+Pass the single line printed by `GestureTests.exe --legacy-matrix` to the managed test to
+compare native and managed results for 64 legacy device and gesture combinations.
 
 ## UI tests
 

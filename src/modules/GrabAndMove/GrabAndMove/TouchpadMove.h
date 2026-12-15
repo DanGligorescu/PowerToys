@@ -20,6 +20,7 @@
 // Move's core does the moving and resizing, through TouchpadMoveHost.
 
 #include "InputSource.h"
+#include "GestureZone.h"
 
 namespace GrabAndMoveInput
 {
@@ -41,6 +42,9 @@ namespace GrabAndMoveInput
         // Ends the move at `end`.
         virtual void CompleteMove(POINT end) = 0;
 
+        virtual bool MoveEnabled() const = 0;
+        virtual TouchResizeMode ChooseResize(POINT start) = 0;
+        virtual void UpdatePinch(SIZE delta) = 0;
         virtual bool BeginResize(POINT start) = 0;
         virtual void UpdateResize(POINT point) = 0;
         virtual void CompleteResize() = 0;
@@ -56,6 +60,7 @@ namespace GrabAndMoveInput
         // for which reports stopped without a release.
         void OnTick(TouchpadMoveHost& host, const TouchpadContactState& touch, bool resizeEnabled);
 
+        bool Resizing() const { return m_phase == Phase::ResizeArmed || m_phase == Phase::Resizing || m_phase == Phase::ResizeRejected; }
         bool Busy() const { return m_phase != Phase::Idle; }
 
         // The setting was turned off: end the current touchpad interaction.
@@ -80,6 +85,7 @@ namespace GrabAndMoveInput
         bool IsSameResizeContacts(const TouchpadContactState& touch) const;
         POINT ResizePoint(const TouchpadContactState& touch) const;
         void SampleResize(TouchpadMoveHost& host);
+        void ApplyResize(TouchpadMoveHost& host);
 
         Phase m_phase = Phase::Idle;
         POINT m_start{};
@@ -93,5 +99,8 @@ namespace GrabAndMoveInput
         double m_midpointY = 0;
         double m_resizeScale = 1.0; // screen pixels per touchpad unit
         POINT m_resizePoint{};
+        bool m_pinch = false;
+        double m_startSpanX = 0;
+        double m_startSpanY = 0;
     };
 }

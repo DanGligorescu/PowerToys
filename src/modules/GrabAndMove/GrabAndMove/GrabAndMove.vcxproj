@@ -170,6 +170,9 @@
   <ItemGroup>
     <ClInclude Include="InputSource.h" />
     <ClInclude Include="TouchpadMove.h" />
+    <ClInclude Include="GestureZone.h" />
+    <ClInclude Include="ResizeGeometry.h" />
+    <ClInclude Include="GestureSettings.h" />
     <ClInclude Include="PinchMath.h" />
     <ClInclude Include="TouchMove.h" />
     <ClInclude Include="pch.h" />

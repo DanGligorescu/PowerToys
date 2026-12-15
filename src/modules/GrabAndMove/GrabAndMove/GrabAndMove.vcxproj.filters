@@ -8,6 +8,15 @@
     <ClInclude Include="InputSource.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="GestureSettings.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ResizeGeometry.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GestureZone.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="PinchMath.h">
       <Filter>Header Files</Filter>
     </ClInclude>
